@@ -1,7 +1,8 @@
 // node build.mjs         -> writes worker.js (the single file to paste into Cloudflare)
+//                           and the app folder (static copy for GitHub Pages, without reminders)
 // node build.mjs serve   -> also runs it on http://localhost:8787 for testing
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { crc32, deflateSync } from "node:zlib";
 
@@ -37,7 +38,7 @@ function png(size, background) {
 }
 
 const RED = [168, 18, 74];
-const icon = (size, purpose) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png", purpose });
+const icon = (size, purpose) => ({ src: `icon-${size}.png`, sizes: `${size}x${size}`, type: "image/png", purpose });
 const js = "text/javascript; charset=utf-8", image = "image/png";
 const files = {
   "/": { type: "text/html; charset=utf-8", text: src("index.html") },
@@ -45,7 +46,7 @@ const files = {
   "/core.js": { type: js, text: src("core.js") },
   "/app.js": { type: js, text: src("app.js") },
   "/manifest.webmanifest": { type: "application/manifest+json", text: JSON.stringify({
-    id: "/", name: "متابعة الوزن", short_name: "وزني", lang: "ar", dir: "rtl", start_url: "/", scope: "/", display: "standalone",
+    id: "./", name: "متابعة الوزن", short_name: "وزني", lang: "ar", dir: "rtl", start_url: "./", scope: "./", display: "standalone",
     background_color: "#f7f1f6", theme_color: "#8ecfdc",
     icons: [icon(192, "any"), icon(512, "any"), icon(512, "maskable")] }) },
   "/icon-192.png": { type: image, base64: png(192, RED) },
@@ -57,7 +58,14 @@ files["/sw.js"] = { type: js, text: src("sw.js").replace("__VERSION__", version)
 
 const out = new URL("worker.js", import.meta.url);
 writeFileSync(out, `// Built by build.mjs. Edit the files in src, then build again.\n${src("core.js")}\nconst FILES = ${JSON.stringify(files)};\n${src("server.js")}`);
-console.log("worker.js built, version", version);
+
+mkdirSync(new URL("app/", import.meta.url), { recursive: true });
+for (const [path, file] of Object.entries(files)) {
+  const target = new URL("app/" + (path === "/" ? "index.html" : path.slice(1)), import.meta.url);
+  if (file.base64) writeFileSync(target, Buffer.from(file.base64, "base64"));
+  else writeFileSync(target, path === "/" ? file.text.replace("<html ", "<html data-no-reminders ") : file.text);
+}
+console.log("worker.js and app built, version", version);
 
 if (process.argv[2] === "serve") {
   const { default: worker } = await import(out);

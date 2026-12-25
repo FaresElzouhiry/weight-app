@@ -66,7 +66,8 @@ function render() {
   show("setup", !state.med);
   show("daily", state.med);
   show("install", state.med && installEvent);
-  show("remind", state.med && !state.sub);
+  // The GitHub Pages copy has no server, so it cannot send reminders.
+  show("remind", state.med && !state.sub && !("noReminders" in document.documentElement.dataset));
   show("testBtn", state.sub);
   show("pauseBtn", state.sub);
   if (!state.med) return;
@@ -130,10 +131,10 @@ async function subscribe() {
   const reg = await navigator.serviceWorker.ready;
   let sub = await reg.pushManager.getSubscription();
   if (!sub) {
-    const { key } = await (await fetch("/key")).json();
+    const { key } = await (await fetch("key")).json();
     sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   }
-  const { id } = await post("/subscribe", { endpoint: sub.endpoint });
+  const { id } = await post("subscribe", { endpoint: sub.endpoint });
   await change((st) => { st.sub = { id, endpoint: sub.endpoint }; });
 }
 
@@ -222,13 +223,13 @@ $("shareBtn").onclick = async () => {
 $("remindBtn").onclick = enableReminders;
 $("pauseBtn").onclick = async () => {
   try {
-    await post("/unsubscribe", { id: state.sub.id });
+    await post("unsubscribe", { id: state.sub.id });
     await change((st) => { st.sub = null; });
     say("وقفت التذكير.");
   } catch { say("ماقدرتش أوقفه. اتأكدي من الإنترنت وجربي تاني."); }
 };
 $("testBtn").onclick = async () => {
-  try { await post("/test", { id: state.sub.id }); say("هيوصلك تذكير خلال ثواني."); }
+  try { await post("test", { id: state.sub.id }); say("هيوصلك تذكير خلال ثواني."); }
   catch { say("التذكير ماوصلش. وقفيه وشغليه تاني."); }
 };
 $("installBtn").onclick = async () => { const e = installEvent; installEvent = null; await e.prompt(); render(); };
@@ -240,7 +241,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && st
   await change(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   if ("serviceWorker" in navigator) {
-    await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.register("sw.js");
     await checkReminders();
   }
 })().catch((err) => console.error(err));
