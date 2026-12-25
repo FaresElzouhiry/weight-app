@@ -1,5 +1,5 @@
 importScripts("core.js");
-const CACHE = "weight-fb180874d2";
+const CACHE = "weight-7c28066b94";
 const FILES = ["./", "style.css", "core.js", "app.js", "manifest.webmanifest", "icon-192.png", "badge.png"]
   .map((name) => new URL(name, self.location).href);
 

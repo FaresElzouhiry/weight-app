@@ -25,11 +25,28 @@ async function change(fn) {
 }
 
 // ---------- Screen ----------
-const SKY = { morning: ["#8ecfdc", "صباح الخير"], noon: ["#58b8d6", "نهارك سعيد"], night: ["#1b1740", "مساء الخير"] };
+const SKY = { morning: ["#7fcbdc", "صباح الخير"], noon: ["#43b1d6", "نهارك سعيد"], sunset: ["#54307f", "مساء الخير"], night: ["#17133a", "مساء الخير"] };
+const FOODS = [["egg", "بيض"], ["bread", "عيش"], ["cheese", "جبنة"], ["beans", "فول"], ["rice", "رز"], ["veg", "خضار"],
+  ["chicken", "فراخ"], ["meat", "لحمة"], ["salad", "سلطة"], ["nuts", "مكسرات"], ["coffee", "قهوة"], ["sweet", "حلو"]];
+
+function make(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+function drawing(id, viewBox) {
+  const NS = "http://www.w3.org/2000/svg", svg = document.createElementNS(NS, "svg"), use = document.createElementNS(NS, "use");
+  if (viewBox) svg.setAttribute("viewBox", viewBox);
+  svg.setAttribute("aria-hidden", "true");
+  use.setAttribute("href", "#" + id);
+  svg.append(use);
+  return svg;
+}
 
 /** The sky follows the clock; the boat moves from the start weight to the first goal. */
-function renderRiver(day) {
-  const hour = new Date().getHours(), sky = hour >= 4 && hour < 12 ? "morning" : hour >= 12 && hour < 17 ? "noon" : "night";
+function renderRiver(day, last) {
+  const hour = new Date().getHours(), sky = hour >= 4 && hour < 12 ? "morning" : hour >= 12 && hour < 16 ? "noon" : hour >= 16 && hour < 19 ? "sunset" : "night";
   document.documentElement.dataset.sky = sky;
   document.querySelector("meta[name=theme-color]").content = SKY[sky][0];
   $("greeting").textContent = SKY[sky][1];
@@ -37,34 +54,93 @@ function renderRiver(day) {
   $("routeStart").textContent = state.start;
   $("routeGoal").textContent = state.goal;
 
-  const avg = Core.average(state, Core.plus(day, -6), day), last = Core.lastWeight(state);
-  const value = avg || (last && last.value);
-  show("now", value);
-  $("nowValue").textContent = value ? value.toFixed(1) : "";
-  const left = value - state.goal;
-  $("nowNote").textContent = !value ? "" : (avg ? "متوسط آخر 7 أيام. " : "") +
-    (left > 0.05 ? `فاضل ${left.toFixed(1)} لأول محطة` : "وصلتي أول محطة");
+  const avg = Core.average(state, Core.plus(day, -6), day), value = avg || (last && last.value), left = value - state.goal;
+  $("nowNote").textContent = !value ? "" :
+    (left > 0.05 ? `فاضل ${left.toFixed(1)} كيلو لأول محطة` : "وصلتي أول محطة");
   const way = value ? Math.max(0, Math.min(1, (state.start - value) / (state.start - state.goal))) : 0;
-  $("sailing").style.transform = `translate(${322 - way * 244}px, 160px)`;
+  $("sailing").style.transform = `translate(${306 - way * 206}px, 232px)`;
+}
+
+/** Lotus petals fly out of the thing that was just completed. */
+function celebrate(el) {
+  if (!el || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const box = el.getBoundingClientRect(), colors = ["#f3a9b5", "#fffaf3", "#ffd95e", "#e8557f"];
+  for (let i = 0; i < 26; i++) {
+    const petal = make("i", "", "petal"), side = (Math.random() - 0.5) * 340, up = 120 + Math.random() * 220;
+    petal.style.left = box.left + box.width / 2 + "px";
+    petal.style.top = box.top + box.height / 2 + "px";
+    petal.style.background = colors[i % 4];
+    document.body.append(petal);
+    petal.animate([
+      { transform: "translate(-50%, -50%) scale(.2)", opacity: 1 },
+      { transform: `translate(${side * 0.7}px, ${-up}px) rotate(${side}deg)`, opacity: 1, offset: 0.4, easing: "ease-in" },
+      { transform: `translate(${side}px, 260px) rotate(${side * 3}deg)`, opacity: 0 },
+    ], { duration: 1900 + Math.random() * 900, easing: "ease-out" }).onfinish = () => petal.remove();
+  }
+}
+const buzz = (ms) => { if (navigator.vibrate) navigator.vibrate(ms); };
+
+// ---------- Weight ruler ----------
+const TICK = 14; // pixels for 100 grams
+let draft = false, rulerFrom = 0;
+
+function placeRuler(value) {
+  $("ticks").style.transform = `translateX(${-((value - rulerFrom) * 10 + 0.5) * TICK}px)`;
+}
+function setDraft(value) {
+  const v = Math.min(rulerFrom + 10, Math.max(rulerFrom, value));
+  draft = true;
+  if ($("weight").value !== v.toFixed(1)) buzz(6);
+  $("weight").value = v.toFixed(1);
+  placeRuler(v);
+}
+function renderRuler(last) {
+  for (const id of ["ruler", "up", "down"]) show(id, last);
+  if (!last || draft) return;
+  $("weight").value = last.value.toFixed(1);
+  const from = Math.round(last.value) - 5;
+  if (from !== rulerFrom) {
+    rulerFrom = from;
+    $("ticks").replaceChildren(...Array.from({ length: 101 }, (_, n) => {
+      const tick = make("i", "", n % 10 === 0 ? "kilo" : n % 5 === 0 ? "half" : "");
+      if (n % 10 === 0) tick.append(make("b", String(from + n / 10)));
+      return tick;
+    }));
+  }
+  placeRuler(last.value);
 }
 
 function renderWeek(day) {
-  $("week").replaceChildren(...[-6, -5, -4, -3, -2, -1, 0].map((n) => {
-    const d = Core.plus(day, n), li = document.createElement("li"), dot = document.createElement("i");
-    const kept = Core.daysKept(state, d, d);
-    li.className = (kept === 1 ? "yes" : kept ? "half" : "") + (n ? "" : " today");
-    dot.textContent = kept === 1 ? "✓" : "";
-    li.append(dot, new Intl.DateTimeFormat("ar-EG", { weekday: "narrow" }).format(fromDay(d)));
+  const drops = [10, 20, 27, 29, 27, 20, 10];
+  $("week").replaceChildren(...drops.map((drop, n) => {
+    const d = Core.plus(day, n - 6), kept = Core.daysKept(state, d, d);
+    const li = make("li", "", (kept === 1 ? "yes" : kept ? "half" : "") + (n === 6 ? " today" : ""));
+    li.style.setProperty("--drop", drop + "px");
+    li.append(drawing("lantern"), new Intl.DateTimeFormat("ar-EG", { weekday: "narrow" }).format(fromDay(d)));
+    return li;
+  }));
+}
+
+function renderMap(stage) {
+  $("sailed").setAttribute("stroke-dasharray", `${stage} 9`);
+  $("sailed").style.setProperty("--way", stage);
+  $("sailed").style.display = stage ? "" : "none";
+  $("stations").replaceChildren(...Core.STAGES.map((s, n) => {
+    const li = make("li", "", n < stage ? "past" : n === stage ? "here" : ""), dot = make("i");
+    li.style.setProperty("--i", n);
+    if (n === stage) { dot.append(drawing("boat", "-52 -112 104 132")); li.setAttribute("aria-current", "step"); }
+    else dot.textContent = n < stage ? "✓" : n + 1;
+    li.append(dot, make("span", s.title));
     return li;
   }));
 }
 
 function render() {
-  const day = Core.dayOf(new Date()), stage = Core.stageOf(state), step = Core.STAGES[stage];
+  const day = Core.dayOf(new Date()), stage = Core.stageOf(state), step = Core.STAGES[stage], last = Core.lastWeight(state);
   $("today").textContent = longDate(fromDay(day));
-  renderRiver(day);
+  renderRiver(day, last);
   show("setup", !state.med);
-  show("daily", state.med);
+  for (const id of ["weightForm", "daily", "more"]) show(id, state.med);
   show("install", state.med && installEvent);
   // The GitHub Pages copy has no server, so it cannot send reminders.
   show("remind", state.med && !state.sub && !("noReminders" in document.documentElement.dataset));
@@ -72,52 +148,53 @@ function render() {
   show("pauseBtn", state.sub);
   if (!state.med) return;
 
-  show("night", step.ask);
-  $("nightAsk").textContent = step.ask || "";
-  const answer = state.done[day] && state.done[day].stage === stage ? state.done[day].a : null;
-  for (const b of $("nightBtns").children) b.setAttribute("aria-pressed", b.dataset.a === answer);
-
-  const last = Core.lastWeight(state);
+  renderRuler(last);
   $("lastWeight").textContent = last ? `آخر وزن: ${last.value} كيلو، ${longDate(fromDay(last.day))}`
     : "الصبح بعد الحمام وقبل الفطار، 3 مرات في الأسبوع.";
 
+  $("nightAsk").textContent = step.ask || "كل يوم تسجلي فيه أكلك، فانوس بينور.";
+  show("nightBtns", step.ask);
+  const answer = state.done[day] && state.done[day].stage === stage ? state.done[day].a : null;
+  for (const b of $("nightBtns").children) b.setAttribute("aria-pressed", b.dataset.a === answer);
+  renderWeek(day);
+  $("stepCount").textContent = `نورتي ${Core.daysKept(state, Core.plus(day, -6), day)} في آخر 7 أيام، والمطلوب ${step.need}.`;
+
   $("foods").replaceChildren(...(state.foods[day] || []).map((text, i) => {
-    const li = document.createElement("li"), span = document.createElement("span"), del = document.createElement("button");
-    span.textContent = text;
+    const li = make("li"), del = make("button", "امسحي");
     del.type = "button";
-    del.textContent = "امسحي";
     del.setAttribute("aria-label", "امسحي: " + text);
     del.onclick = () => change((st) => { if (st.foods[day][i] === text) st.foods[day].splice(i, 1); });
-    li.append(span, del);
+    li.append(make("span", text), del);
     return li;
   }));
 
-  $("weight").placeholder = last ? last.value : "";
-  show("up", last);
-  show("down", last);
-  renderWeek(day);
-  $("stepNumber").textContent = `الخطوة ${stage + 1} من ${Core.STAGES.length}`;
-  $("stepTitle").textContent = step.title;
+  $("stepTitle").textContent = `المحطة ${stage + 1}: ${step.title}`;
   $("stepText").textContent = state.med === "ok" ? step.text
     : "هنسجل بس، من غير أي تغيير في الأكل أو الصيام أو الحركة، لحد ما الدكتورة توافق.";
-  $("stepCount").textContent = `الالتزام في آخر 7 أيام: ${Core.daysKept(state, Core.plus(day, -6), day)}، والمطلوب ${step.need}.`;
   show("doctorOk", state.med === "hold");
+  renderMap(stage);
 
   const review = Core.latestReview(state), move = Core.canMove(state);
   show("review", review);
-  if (review) {
-    $("reviewDate").textContent = longDate(fromDay(review.friday));
-    $("reviewText").replaceChildren(...Core.reviewLines(review).map((line) => {
-      const p = document.createElement("p");
-      p.textContent = line;
-      return p;
-    }));
-    show("nextStep", move);
-    if (move) {
-      $("nextTitle").textContent = Core.STAGES[state.stage + 1].title;
-      $("nextText").textContent = Core.STAGES[state.stage + 1].text;
-    }
+  if (!review) return;
+  $("reviewDate").textContent = longDate(fromDay(review.friday));
+  $("reviewText").replaceChildren(...Core.reviewLines(review).map((line) => make("p", line)));
+  show("nextStep", move);
+  if (move) {
+    $("nextTitle").textContent = Core.STAGES[state.stage + 1].title;
+    $("nextText").textContent = Core.STAGES[state.stage + 1].text;
   }
+}
+
+for (const [id, name] of FOODS) {
+  const plate = make("button"), dish = make("span");
+  plate.type = "button";
+  plate.dataset.name = name;
+  plate.setAttribute("aria-pressed", "false");
+  plate.onclick = () => { buzz(12); plate.setAttribute("aria-pressed", plate.getAttribute("aria-pressed") !== "true"); };
+  dish.append(drawing(id));
+  plate.append(dish, name);
+  $("tray").append(plate);
 }
 
 // ---------- Reminders ----------
@@ -173,21 +250,34 @@ $("healthBtn").onclick = () => { change((st) => { st.med = null; }); scrollTo(0,
 
 for (const b of $("nightBtns").children) b.onclick = async () => {
   await change((st) => { st.done[Core.dayOf(new Date())] = { a: b.dataset.a, stage: Core.stageOf(st) }; });
+  if (b.dataset.a === "yes") celebrate(document.querySelector("#week .today svg"));
   say({ yes: "برافو عليكي.", half: "كويس، نص خطوة أحسن من مفيش.", no: "ولا يهمك، بكرة يوم جديد." }[b.dataset.a]);
 };
 
-for (const [id, by] of [["up", 0.1], ["down", -0.1]]) $(id).onclick = () => {
-  const now = Core.parseWeight($("weight").value) || Number($("weight").placeholder);
-  $("weight").value = (now + by).toFixed(1);
+for (const [id, by] of [["up", 0.1], ["down", -0.1]]) $(id).onclick = () =>
+  setDraft((Core.parseWeight($("weight").value) || Core.lastWeight(state).value) + by);
+$("weight").oninput = () => {
+  draft = true;
+  const value = Core.parseWeight($("weight").value);
+  if (value && value >= rulerFrom && value <= rulerFrom + 10) placeRuler(value);
 };
+let grip = null;
+$("ruler").onpointerdown = (e) => {
+  grip = { x: e.clientX, value: Core.parseWeight($("weight").value) || Core.lastWeight(state).value };
+  $("ruler").setPointerCapture(e.pointerId);
+};
+$("ruler").onpointermove = (e) => { if (grip) setDraft(grip.value - (e.clientX - grip.x) / TICK / 10); };
+$("ruler").onpointerup = $("ruler").onpointercancel = () => { grip = null; };
 
 $("weightForm").onsubmit = (e) => {
   e.preventDefault();
   const value = Core.parseWeight($("weight").value);
   if (!value) return say("اكتبي وزنك الأول، رقم بس.");
   const save = async () => {
+    draft = false;
     await change((st) => { Core.setWeight(st, Core.dayOf(new Date()), value); });
-    $("weight").value = "";
+    scrollTo({ top: 0, behavior: "smooth" });
+    celebrate($("weight"));
     say(`سجلت ${value} كيلو. الرقم بيطلع وينزل بسبب المياه، فبنحكم بمتوسط الأسبوع.`);
   };
   const last = Core.lastWeight(state);
@@ -198,18 +288,23 @@ $("weightForm").onsubmit = (e) => {
 
 $("foodForm").onsubmit = async (e) => {
   e.preventDefault();
-  const text = $("food").value.trim();
-  if (!text) return say("اكتبي سطر واحد عن الأكل.");
+  const plates = [...$("tray").children].filter((p) => p.getAttribute("aria-pressed") === "true");
+  const text = [...plates.map((p) => p.dataset.name), $("food").value.trim()].filter(Boolean).join("، ");
+  if (!text) return say("دوسي على طبق من الصينية، أو اكتبي الأكل.");
   const alert = Core.warning(text);
   if (alert) return say(alert, [["فهمت", () => {}]]);
   await change((st) => { const day = Core.dayOf(new Date()); (st.foods[day] = st.foods[day] || []).push(text); });
   $("food").value = "";
+  for (const p of plates) p.setAttribute("aria-pressed", "false");
+  celebrate($("tray"));
   say("سجلتها. شكراً.");
 };
 
 $("nextBtn").onclick = async () => {
   await change((st) => { if (Core.canMove(st)) { st.stage += 1; st.stageStart = Core.dayOf(new Date()); } });
-  say("بدأنا خطوة جديدة: " + Core.STAGES[state.stage].title);
+  $("step").scrollIntoView({ behavior: "smooth" });
+  celebrate(document.querySelector("#stations .here svg"));
+  say("بدأنا محطة جديدة: " + Core.STAGES[state.stage].title);
 };
 $("shareBtn").onclick = async () => {
   const text = ["مراجعة الأسبوع", ...Core.reviewLines(Core.latestReview(state))].join("\n");
@@ -241,6 +336,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && st
   await change(() => {});
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   if ("serviceWorker" in navigator) {
+    // Show a new version as soon as it is ready, not on the visit after.
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
     await navigator.serviceWorker.register("sw.js");
     await checkReminders();
   }
