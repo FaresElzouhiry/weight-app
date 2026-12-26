@@ -1,6 +1,7 @@
 importScripts("core.js");
 const CACHE = "weight-__VERSION__";
-const FILES = ["./", "style.css", "core.js", "app.js", "manifest.webmanifest", "icon-192.png", "badge.png"]
+const FILES = ["./", "style.css", "core.js", "world.js", "app.js", "manifest.webmanifest",
+  "baloo-ar.woff2", "baloo-la.woff2", "icon-192.png", "icon-180.png", "badge.png"]
   .map((name) => new URL(name, self.location).href);
 
 self.addEventListener("install", (e) => {
@@ -25,16 +26,18 @@ self.addEventListener("push", (e) => e.waitUntil((async () => {
   const n = Core.notice(st, now);
   await self.registration.showNotification(n.title, {
     body: n.body, tag: n.tag, renotify: true, lang: "ar", dir: "rtl", actions: n.actions,
-    icon: "icon-192.png", badge: "badge.png", data: { day: n.day, stage: n.stage },
+    icon: "icon-192.png", badge: "badge.png", data: { day: n.day, stage: n.stage, go: n.go },
   });
 })()));
 
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();
-  const { day, stage } = e.notification.data;
+  const { day, stage, go } = e.notification.data;
   e.waitUntil((async () => {
     if (e.action) return Core.update((s) => { s.done[day] = { a: e.action, stage }; });
     const [open] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    return open ? open.focus() : self.clients.openWindow("./");
+    if (!open) return self.clients.openWindow("./?go=" + go);
+    open.postMessage({ go });
+    return open.focus();
   })());
 });

@@ -58,7 +58,7 @@
   }
 
   // ---------- Plan ----------
-  const fresh = () => ({ med: null, start: null, goal: null, stage: 0, stageStart: null, weights: {}, foods: {}, done: {}, reviews: {}, sub: null });
+  const fresh = () => ({ med: null, start: null, goal: null, stage: 0, stageStart: null, weights: {}, foods: {}, done: {}, reviews: {}, sub: null, seen: null });
   const stageOf = (st) => (st.med === "ok" ? st.stage : 0);
 
   function parseWeight(text) {
@@ -143,6 +143,28 @@
     return lines.concat(r.notes);
   }
 
+  /** The one thing to show her now. Everything else can wait. */
+  function nextTask(st, now) {
+    const day = dayOf(now), late = now.getHours() < DAY_STARTS_AT, hour = late ? 24 : now.getHours(), stage = stageOf(st);
+    const review = latestReview(st), answer = st.done[day];
+    if (review && st.seen !== review.friday) return "review";
+    if (!st.weights[day] && hour < 14 && (!lastWeight(st) || SLOTS[0].days.includes(weekday(day)))) return "weigh";
+    if (!(st.foods[day] || []).length && hour >= 12) return "food";
+    if (STAGES[stage].ask && hour >= 20 && !(answer && answer.stage === stage)) return "night";
+    return "done";
+  }
+
+  /** How far the boat has sailed towards the station of the current step, 0 to 1. */
+  function progress(st, now) {
+    if (canMove(st)) return 1;
+    const day = dayOf(now);
+    return Math.min(1, daysKept(st, plus(day, -6), day) / STAGES[stageOf(st)].need);
+  }
+
+  /** Every day with something kept, since the first one. They stay lit on the river. */
+  const litDays = (st) => new Set([...Object.keys(st.foods).filter((d) => st.foods[d].length),
+    ...Object.keys(st.done).filter((d) => st.done[d].a !== "no")]).size;
+
   // ---------- Safety ----------
   function warning(text) {
     const t = text.replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
@@ -156,7 +178,7 @@
   // ---------- Notifications ----------
   function notice(st, now) {
     const slot = slotNow(now), day = dayOf(now), stage = STAGES[stageOf(st)];
-    const base = { tag: slot ? slot.kind : "test", day, stage: stageOf(st), actions: [] };
+    const base = { tag: slot ? slot.kind : "test", go: { weigh: "weigh", lunch: "food", review: "letter" }[slot && slot.kind] || "today", day, stage: stageOf(st), actions: [] };
     if (!slot) return { ...base, title: "التذكير شغال", body: "كل حاجة تمام. هفكرك في المواعيد." };
     if (slot.kind === "weigh") return { ...base, title: "صباح الخير", body: "لو لسه مافطرتيش، اوزني نفسك وسجلي الرقم." };
     if (slot.kind === "review") return { ...base, title: "مراجعة الأسبوع جاهزة", body: "دوسي هنا وشوفي الأسبوع مشي إزاي." };
@@ -189,5 +211,5 @@
   }
 
   g.Core = { STAGES, setWeight, average, dayOf, plus, slotAt, slotNow, lastFriday, fresh, stageOf, parseWeight, lastWeight,
-    daysKept, ensureReviews, latestReview, canMove, reviewLines, warning, notice, update };
+    daysKept, nextTask, progress, litDays, ensureReviews, latestReview, canMove, reviewLines, warning, notice, update };
 })(globalThis);

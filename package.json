@@ -1,0 +1,16 @@
+{
+  "name": "weight-app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "serve": "node build.mjs serve",
+    "deploy": "node build.mjs && wrangler deploy"
+  },
+  "devDependencies": {
+    "@fontsource-variable/baloo-bhaijaan-2": "^6.0.0",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
+    "wrangler": "^4.177.0"
+  }
+}
